@@ -27,6 +27,12 @@ An offline-capable web app (PWA) for aircraft ground deicing/anti-icing **holdov
 
 Not included: LOUT tables and fluid lists (Tables 58–62), application guidelines (63–65), and degree-specific HOTs (DSHOTs).
 
+## iOS app
+
+`ios/` contains a native iPad/iPhone app that bundles this web app and adds HOT-clock notifications.
+See **[ios/README.md](ios/README.md)** for building and deploying it to company iPads (TestFlight, Apple Business
+Manager Custom App, Enterprise/MDM).
+
 ## Run it
 
 It's a static site with no build step:

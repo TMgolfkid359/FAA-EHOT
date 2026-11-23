@@ -1029,9 +1029,14 @@ window.HOT_DATA = {"source":{"title":"FAA Holdover Time Guidelines, Winter 2026-
   const root = document.documentElement;
   const savedTheme = localStorage.getItem("hot2627.theme");
   if (savedTheme) root.dataset.theme = savedTheme;
+  // Native iOS shell (ios/) exposes window.webkit.messageHandlers.hot; no-op in a browser.
+  const nativeApp = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hot);
+  const native = (msg) => { if (nativeApp) { try { window.webkit.messageHandlers.hot.postMessage(msg); } catch { /* ignore */ } } };
+  native({ action: "theme", value: root.dataset.theme === "light" ? "light" : "dark" });
   $("#themeBtn").addEventListener("click", () => {
     root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
     localStorage.setItem("hot2627.theme", root.dataset.theme);
+    native({ action: "theme", value: root.dataset.theme });
   });
 
   // ------------------------------------------------------------------ navigation
@@ -1213,9 +1218,10 @@ window.HOT_DATA = {"source":{"title":"FAA Holdover Time Guidelines, Winter 2026-
     const isAt = r.minutes !== undefined;
     timer = { start, min: isAt ? r.minutes : r.min, max: isAt ? r.minutes : r.max, at: isAt, label: `${fluid} · ${wx}`, table: r.table };
     localStorage.setItem(TKEY, JSON.stringify(timer));
+    native({ action: "timerStart", start: timer.start, min: timer.min, max: timer.max, allowance: !!timer.at, label: timer.label });
     tick(); window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  $("#timerStop").addEventListener("click", () => { timer = null; localStorage.removeItem(TKEY); tick(); });
+  $("#timerStop").addEventListener("click", () => { timer = null; localStorage.removeItem(TKEY); native({ action: "timerClear" }); tick(); });
   function tick() {
     const bar = $("#timerBar");
     if (!timer) { bar.hidden = true; return; }
@@ -1462,7 +1468,9 @@ window.HOT_DATA = {"source":{"title":"FAA Holdover Time Guidelines, Winter 2026-
       <p class="hint" id="proxyStatus"></p>
     </div>
     <h3>Offline use</h3>
-    <p>After the first load the app works offline. On iOS: Share → <em>Add to Home Screen</em>. On Android/Chrome: menu → <em>Install app</em>.</p>`;
+    <p>${nativeApp
+      ? "This iOS app contains all tables and works fully offline. The HOT clock sends notifications at the minimum HOT, 5 minutes before the maximum, and at the maximum, even when the app is closed."
+      : "After the first load the app works offline. On iOS: Share → <em>Add to Home Screen</em>. On Android/Chrome: menu → <em>Install app</em>."}</p>`;
 
 
   // ================================================================== LIVE METAR (settings wired after info render)

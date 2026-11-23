@@ -1,0 +1,26 @@
+name: iOS build check
+on:
+  push:
+    paths: ["ios/**", "app/**", ".github/workflows/ios-build.yml"]
+  pull_request:
+    paths: ["ios/**", "app/**"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Build for iOS Simulator (unsigned)
+        run: |
+          xcodebuild -project ios/HOT2627.xcodeproj -scheme HOT2627 -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 40
+          test -f build/sim/Build/Products/Debug-iphonesimulator/HOT2627.app/app/index.html
+          test -f build/sim/Build/Products/Debug-iphonesimulator/HOT2627.app/app/data/hot-2026-27.js
+      - name: Build for iOS devices, Release (unsigned)
+        run: |
+          xcodebuild -project ios/HOT2627.xcodeproj -scheme HOT2627 -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dev \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 40
