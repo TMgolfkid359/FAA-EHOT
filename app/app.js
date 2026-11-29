@@ -31,6 +31,13 @@
   ];
   const CAUTION_II_IV = "Whenever frost or ice occurs on the lower surface of the wing in the area of the fuel tank, indicating a cold-soaked wing, the 50/50 dilution of Type II or IV is not to be used for the anti-icing step because fluid freezing may occur.";
 
+  // ------------------------------------------------------------------ storage (may be missing or throw)
+  const store = {
+    get(k) { try { return window.localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { window.localStorage.setItem(k, v); } catch { /* unavailable */ } },
+    del(k) { try { window.localStorage.removeItem(k); } catch { /* unavailable */ } },
+  };
+
   // ------------------------------------------------------------------ state
   const KEY = "hot2627.state.v1";
   const defaults = {
@@ -40,9 +47,9 @@
     sUnit: "sm", sVis: "1", sDayNight: "day", sTemp: "cold", tbl: "20",
   };
   let S;
-  try { S = Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); S.table = Object.assign({}, defaults.table, S.table); }
+  try { S = Object.assign({}, defaults, JSON.parse(store.get(KEY) || "{}")); S.table = Object.assign({}, defaults.table, S.table); }
   catch { S = Object.assign({}, defaults); }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* storage unavailable */ } };
+  const save = () => { try { store.set(KEY, JSON.stringify(S)); } catch { /* storage unavailable */ } };
 
   // ------------------------------------------------------------------ helpers
   function seg(el, value, onChange) {
@@ -58,7 +65,7 @@
 
   // ------------------------------------------------------------------ theme
   const root = document.documentElement;
-  const savedTheme = localStorage.getItem("hot2627.theme");
+  const savedTheme = store.get("hot2627.theme");
   if (savedTheme) root.dataset.theme = savedTheme;
   // Native iOS shell (ios/) exposes window.webkit.messageHandlers.hot; no-op in a browser.
   const nativeApp = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hot);
@@ -66,7 +73,7 @@
   native({ action: "theme", value: root.dataset.theme === "light" ? "light" : "dark" });
   $("#themeBtn").addEventListener("click", () => {
     root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
-    localStorage.setItem("hot2627.theme", root.dataset.theme);
+    store.set("hot2627.theme", root.dataset.theme);
     native({ action: "theme", value: root.dataset.theme });
   });
 
@@ -244,15 +251,15 @@
   // ================================================================== TIMER
   const TKEY = "hot2627.timer.v1";
   let timer = null;
-  try { timer = JSON.parse(localStorage.getItem(TKEY) || "null"); } catch { timer = null; }
+  try { timer = JSON.parse(store.get(TKEY) || "null"); } catch { timer = null; }
   function startTimer(start, r, wx, fluid) {
     const isAt = r.minutes !== undefined;
     timer = { start, min: isAt ? r.minutes : r.min, max: isAt ? r.minutes : r.max, at: isAt, label: `${fluid} · ${wx}`, table: r.table };
-    localStorage.setItem(TKEY, JSON.stringify(timer));
+    store.set(TKEY, JSON.stringify(timer));
     native({ action: "timerStart", start: timer.start, min: timer.min, max: timer.max, allowance: !!timer.at, label: timer.label });
     tick(); window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  $("#timerStop").addEventListener("click", () => { timer = null; localStorage.removeItem(TKEY); native({ action: "timerClear" }); tick(); });
+  $("#timerStop").addEventListener("click", () => { timer = null; store.del(TKEY); native({ action: "timerClear" }); tick(); });
   function tick() {
     const bar = $("#timerBar");
     if (!timer) { bar.hidden = true; return; }
@@ -528,7 +535,7 @@
   let sameOriginApi = location.protocol.startsWith("http"); // e.g. Vercel /api/metar; disabled after a 404
 
   async function fetchMetar(id) {
-    const proxy = (localStorage.getItem(PROXY_KEY) || "").trim();
+    const proxy = (store.get(PROXY_KEY) || "").trim();
     if (proxy) {
       const res = await fetch(`${proxy.replace(/\/$/, "")}/?ids=${encodeURIComponent(id)}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`METAR proxy returned HTTP ${res.status}.`);
@@ -566,7 +573,11 @@
       loadMetar(r.raw, r);
     } catch (e) {
       mState = null;
-      $("#mOut").innerHTML = `<p class="m-err">${esc(e.message || "Could not fetch the METAR.")}</p>`;
+      const blocked = e instanceof TypeError; // network error, offline, or requests blocked by the hosting page
+      $("#mOut").innerHTML = `<p class="m-err">${esc(blocked
+        ? "Couldn't reach a METAR service from here (offline, or blocked by where this page is hosted). Use Paste to enter the METAR."
+        : (e.message || "Could not fetch the METAR."))}</p>`;
+      if (blocked) { $("#mPasteWrap").hidden = false; }
     }
   }
 
@@ -660,7 +671,10 @@
     showTab("at");
   }
 
-  $("#mForm").addEventListener("submit", (e) => { e.preventDefault(); getMetar(); });
+  // click/Enter handlers instead of form submit: sandboxed frames may block form submission entirely
+  $("#mForm").addEventListener("submit", (e) => e.preventDefault());
+  $("#mGet").addEventListener("click", getMetar);
+  mStation.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); getMetar(); } });
   $("#mPasteBtn").addEventListener("click", () => { const w = $("#mPasteWrap"); w.hidden = !w.hidden; if (!w.hidden) $("#mPaste").focus(); });
   $("#mDecode").addEventListener("click", () => { const t = $("#mPaste").value.trim(); if (t) loadMetar(t, { source: "pasted" }); });
   // keep the age badge current; auto-refresh a fetched METAR every 5 minutes while visible
@@ -671,13 +685,13 @@
   }, 60000);
 
   const proxyIn = $("#proxyUrl");
-  proxyIn.value = localStorage.getItem("hot2627.metarProxy") || "";
+  proxyIn.value = store.get("hot2627.metarProxy") || "";
   const proxyMsg = () => { $("#proxyStatus").textContent = proxyIn.value.trim() ? "Using aviationweather.gov through your proxy." : "Using api.weather.gov (no proxy set)."; };
   proxyMsg();
   proxyIn.addEventListener("change", () => {
     const v = proxyIn.value.trim();
     if (v && !/^https:\/\//.test(v)) { $("#proxyStatus").textContent = "The proxy URL must start with https://"; return; }
-    localStorage.setItem("hot2627.metarProxy", v); proxyMsg();
+    store.set("hot2627.metarProxy", v); proxyMsg();
   });
 
   // ================================================================== boot
@@ -688,7 +702,7 @@
   renderTable();
   tick();
 
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
-  }
+  try {
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+  } catch { /* not available in sandboxed frames */ }
 })();

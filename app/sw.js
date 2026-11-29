@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever app files or data change.
-const VERSION = "hot-2026-27-v3";
+const VERSION = "hot-2026-27-v4";
 const ASSETS = ["./", "index.html", "style.css", "app.js", "hot-engine.js", "metar.js", "data/hot-2026-27.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", (e) => {
