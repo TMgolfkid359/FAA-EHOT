@@ -47,11 +47,21 @@ Opening `app/index.html` directly also works, but the offline service worker nee
 
 A GitHub Actions workflow (`.github/workflows/pages.yml`) runs the tests and deploys `app/` to GitHub Pages on pushes to the default branch (enable it under Settings → Pages → Source: GitHub Actions).
 
+## Deploy on Vercel (recommended)
+
+1. Go to <https://vercel.com/new>, sign in with GitHub, and **Import** this repository.
+2. Leave every setting as detected (`vercel.json` sets everything: no build step, site served from `app/`) and click **Deploy**.
+3. Open the `https://<project>.vercel.app` address on the iPad in Safari → Share → **Add to Home Screen**.
+
+On Vercel the app also gets **`/api/metar`** (`api/metar.js`), a small serverless function that fetches current, worldwide
+METARs from aviationweather.gov. No proxy setup is needed. Each push to the production branch redeploys automatically.
+
 ## METAR source
 
 | Source | Setup | Coverage | Notes |
 |---|---|---|---|
-| `api.weather.gov` (NWS) | none (default) | US + Canada | Allows browser requests. Reports can lag up to about an hour behind |
+| `aviationweather.gov` via `/api/metar` | automatic when hosted on Vercel | worldwide, current | used first when available |
+| `api.weather.gov` (NWS) | none (fallback) | US + Canada | Allows browser requests. Reports can lag up to about an hour behind |
 | `aviationweather.gov` via proxy | deploy `proxy/metar-worker.js` (free Cloudflare Worker), paste its URL in **Info → METAR source** | worldwide, current | aviationweather.gov doesn't allow direct browser requests, so a proxy is needed |
 | Paste | none, works offline | any | |
 

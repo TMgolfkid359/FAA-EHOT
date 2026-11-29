@@ -493,8 +493,9 @@
       Consult the official documents for these.</p>
     <h3>METAR source</h3>
     <div class="settings">
-      <p>By default, METARs come from <strong>api.weather.gov</strong> (NWS), which covers the US and Canada. Reports can lag up to about an hour behind.
-        For current worldwide METARs from <strong>aviationweather.gov</strong>, deploy the small proxy in <code>proxy/metar-worker.js</code> (free Cloudflare Worker) and paste its URL here.</p>
+      <p>When the app is hosted on <strong>Vercel</strong>, METARs come from <strong>aviationweather.gov</strong> (worldwide, current) through the app's own <code>/api/metar</code>.
+        Elsewhere they come from <strong>api.weather.gov</strong> (NWS), which covers the US and Canada and can lag up to about an hour, unless you paste the URL of the
+        optional proxy in <code>proxy/metar-worker.js</code> here.</p>
       <input type="url" id="proxyUrl" placeholder="https://hot-metar.yourname.workers.dev" spellcheck="false">
       <p class="hint" id="proxyStatus"></p>
     </div>
@@ -515,18 +516,33 @@
     if (!t) return { cls: "stale", text: "time unknown" };
     const min = Math.round((Date.now() - t.getTime()) / 60000);
     const text = min < 1 ? "just now" : min < 120 ? `${min} min old` : `${Math.floor(min / 60)} h ${min % 60} min old`;
-    return { cls: min <= 60 ? "fresh" : min <= 90 ? "old" : "stale", text, min };
+    return { cls: min <= 70 ? "fresh" : min <= 90 ? "old" : "stale", text, min }; // METARs are ~hourly; allow for delivery delay
   }
+
+  // aviationweather.gov JSON (array) -> our shape
+  function fromAwc(arr, id, source) {
+    if (!Array.isArray(arr) || !arr.length) throw new Error(`No current METAR found for ${id}.`);
+    const o = arr[0];
+    return { raw: o.rawOb, lat: o.lat, lon: o.lon, name: o.name, source };
+  }
+  let sameOriginApi = location.protocol.startsWith("http"); // e.g. Vercel /api/metar; disabled after a 404
 
   async function fetchMetar(id) {
     const proxy = (localStorage.getItem(PROXY_KEY) || "").trim();
     if (proxy) {
       const res = await fetch(`${proxy.replace(/\/$/, "")}/?ids=${encodeURIComponent(id)}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`METAR proxy returned HTTP ${res.status}.`);
-      const arr = await res.json();
-      if (!Array.isArray(arr) || !arr.length) throw new Error(`No current METAR found for ${id}.`);
-      const o = arr[0];
-      return { raw: o.rawOb, lat: o.lat, lon: o.lon, name: o.name, source: "aviationweather.gov (via proxy)" };
+      return fromAwc(await res.json(), id, "aviationweather.gov (via proxy)");
+    }
+    if (sameOriginApi) {
+      try {
+        const res = await fetch(`api/metar?ids=${encodeURIComponent(id)}`, { cache: "no-store" });
+        const type = res.headers.get("content-type") || "";
+        if (res.ok && type.includes("json")) return fromAwc(await res.json(), id, "aviationweather.gov");
+        if (res.status === 404 || !type.includes("json")) sameOriginApi = false; // not deployed with the API (e.g. GitHub Pages)
+      } catch (e) {
+        if (e.message && e.message.startsWith("No current METAR")) throw e;
+      }
     }
     const res = await fetch(`https://api.weather.gov/stations/${encodeURIComponent(id)}/observations?limit=12`, { cache: "no-store", headers: { Accept: "application/geo+json" } });
     if (res.status === 404) throw new Error(`${id} isn't in the NWS station list (it covers the US and Canada). Set up the aviationweather.gov proxy (Info tab) for worldwide coverage, or paste the METAR.`);
@@ -589,7 +605,7 @@
       <div class="raw-metar">${esc(p.raw)}</div>
       <div><span class="m-age ${age.cls}">${p.time ? p.time.toISOString().slice(11, 16) + "Z · " : ""}${esc(age.text)}</span>
         <span class="hint">${esc(st.name || p.station)}${st.source ? " · " + esc(st.source) : ""}</span></div>
-      ${age.cls !== "fresh" ? `<p class="m-warn">This observation is more than an hour old. Check for a newer METAR or SPECI.</p>` : ""}
+      ${age.cls !== "fresh" ? `<p class="m-warn">This observation is more than 70 minutes old. A newer METAR may be missing. Check for a newer METAR or SPECI.</p>` : ""}
       <dl class="m-grid">
         <dt>Temperature</dt><dd>${esc(tTxt)}</dd>
         <dt>Visibility</dt><dd>${esc(p.vis ? p.vis.text : "—")}</dd>
